@@ -18,6 +18,7 @@ import { STORAGE_KEYS } from "../app_constants";
 
 import {
   activeBoardId,
+  bumpVersion,
   createBoard,
   createBoardFromScene,
   DEFAULT_BOARD_ID,
@@ -26,6 +27,7 @@ import {
   getBoards,
   getFileIds,
   hasBoard,
+  isSameDrawing,
   putBoard,
   readBoardScene,
   serializeSharedAppState,
@@ -171,7 +173,6 @@ const downloadFiles = async (ids: string[]) => {
       { id, dataURL, mimeType, created: now, lastRetrieved: now },
       filesStore,
     );
-    localStorage.setItem(STORAGE_KEYS.VERSION_FILES, JSON.stringify(now));
   }
 };
 
@@ -189,7 +190,11 @@ const pullBoard = async (id: string) => {
   if (
     local &&
     hasChanges(local) &&
-    (local.name !== remote.name || serializeScene(id) !== remote.scene)
+    (local.name !== remote.name ||
+      !isSameDrawing(readBoardScene(id), {
+        elements: JSON.stringify(scene.elements),
+        appState: JSON.stringify(scene.appState),
+      }))
   ) {
     const copy = createBoardFromScene(
       `${local.name} (conflict copy)`,
@@ -205,6 +210,7 @@ const pullBoard = async (id: string) => {
       ...scene.appState,
     }),
   });
+  bumpVersion(STORAGE_KEYS.VERSION_FILES);
   const { name, updatedAt, version } = remote;
   putBoard({ id, name, updatedAt });
   updateState((state) => {
@@ -321,12 +327,7 @@ const syncOnce = async () => {
 const runSync = async () => {
   setStatus({ state: "syncing" });
   try {
-    // one tab at a time
-    const locked = <T>(callback: () => Promise<T>): Promise<T> =>
-      navigator.locks
-        ? navigator.locks.request("excalidraw-sync", callback)
-        : callback();
-    await locked(async () => {
+    const syncTwice = async () => {
       try {
         await syncOnce();
       } catch (error: any) {
@@ -336,7 +337,11 @@ const runSync = async () => {
         // changed on another device since we listed the boards
         await syncOnce();
       }
-    });
+    };
+    // one tab at a time
+    await (navigator.locks
+      ? navigator.locks.request("excalidraw-sync", syncTwice)
+      : syncTwice());
     setStatus({ state: "synced", at: Date.now() });
     // edited while syncing
     scheduleSync();

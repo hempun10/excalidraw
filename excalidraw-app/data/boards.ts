@@ -178,6 +178,17 @@ export const readBoardScene = (id: string): StoredScene => ({
     ) || "{}",
 });
 
+/** Makes the open tabs load what was stored. Newer than a save in the same
+ * millisecond, or they would ignore it, and overwrite it with their next save. */
+export const bumpVersion = (versionKey: string) => {
+  localStorage.setItem(
+    versionKey,
+    JSON.stringify(
+      Math.max(Date.now(), Number(localStorage.getItem(versionKey)) + 1),
+    ),
+  );
+};
+
 /** The tabs that have the board open load it when they get focus. */
 export const writeBoardScene = (id: string, scene: StoredScene) => {
   localStorage.setItem(
@@ -188,10 +199,7 @@ export const writeBoardScene = (id: string, scene: StoredScene) => {
     boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_APP_STATE, id),
     scene.appState,
   );
-  localStorage.setItem(
-    boardStorageKey(STORAGE_KEYS.VERSION_DATA_STATE, id),
-    JSON.stringify(Date.now()),
-  );
+  bumpVersion(boardStorageKey(STORAGE_KEYS.VERSION_DATA_STATE, id));
 };
 
 /** The part of the appState that belongs to the drawing (background, grid),
@@ -200,6 +208,24 @@ export const serializeSharedAppState = (appState: Partial<AppState>) =>
   JSON.stringify(
     Object.fromEntries(Object.entries(cleanAppStateForExport(appState)).sort()),
   );
+
+/** Goes by the versions of the elements, as loading a scene normalizes some of
+ * their other props. */
+export const isSameDrawing = (a: StoredScene, b: StoredScene) => {
+  const getVersions = (elements: string) =>
+    JSON.parse(elements)
+      .map((element: any) =>
+        [element.id, element.version, element.versionNonce].join(":"),
+      )
+      .join();
+  const getAppState = (appState: string) =>
+    serializeSharedAppState(JSON.parse(appState));
+  return (
+    (a.elements === b.elements ||
+      getVersions(a.elements) === getVersions(b.elements)) &&
+    getAppState(a.appState) === getAppState(b.appState)
+  );
+};
 
 /** throws, and leaves no board behind, if the storage is full */
 export const createBoardFromScene = (

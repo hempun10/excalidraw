@@ -45,8 +45,8 @@ import {
   activeBoardId,
   boardStorageKey,
   hasBoard,
+  isSameDrawing,
   readBoardScene,
-  serializeSharedAppState,
   touchBoard,
 } from "./boards";
 import { FileManager } from "./FileManager";
@@ -101,17 +101,17 @@ const saveDataStateToLocalStorage = (
 
     const elementsKey = boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS);
     const serializedElements = JSON.stringify(getNonDeletedElements(elements));
+    const serializedAppState = JSON.stringify(_appState);
     // not if it's only about the scroll, the selection, ...
-    const stored = readBoardScene(activeBoardId);
-    const didDrawingChange =
-      serializedElements !== stored.elements ||
-      serializeSharedAppState(_appState) !==
-        serializeSharedAppState(JSON.parse(stored.appState));
+    const didDrawingChange = !isSameDrawing(readBoardScene(activeBoardId), {
+      elements: serializedElements,
+      appState: serializedAppState,
+    });
 
     localStorage.setItem(elementsKey, serializedElements);
     localStorage.setItem(
       boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_APP_STATE),
-      JSON.stringify(_appState),
+      serializedAppState,
     );
     updateBrowserStateVersion(STORAGE_KEYS.VERSION_DATA_STATE);
     if (didDrawingChange) {

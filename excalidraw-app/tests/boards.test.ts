@@ -61,6 +61,34 @@ describe("boards", () => {
     expect(boards.readBoardScene(second.id)).toEqual(scene);
   });
 
+  it("shows a synced scene even right after a save of the open board", async () => {
+    const boards = await loadPage();
+    const { isBrowserStorageStateNewer, updateBrowserStateVersion } =
+      await import("../data/tabSync");
+    vi.spyOn(Date, "now").mockReturnValue(1000);
+    updateBrowserStateVersion("version-dataState");
+    boards.writeBoardScene("default", { elements: "[]", appState: "{}" });
+    vi.restoreAllMocks();
+
+    expect(isBrowserStorageStateNewer("version-dataState")).toBe(true);
+  });
+
+  it("tells an edit from the normalization of a loaded scene", async () => {
+    const { isSameDrawing } = await loadPage();
+    const scene = (props: object) => ({
+      elements: JSON.stringify([{ id: "a", version: 1, ...props }]),
+      appState: "{}",
+    });
+
+    expect(
+      isSameDrawing(
+        scene({ boundElements: null }),
+        scene({ boundElements: [] }),
+      ),
+    ).toBe(true);
+    expect(isSameDrawing(scene({}), scene({ version: 2 }))).toBe(false);
+  });
+
   it("lists the images of every board", async () => {
     localStorage.setItem("excalidraw", JSON.stringify([image("a")]));
     const boards = await loadPage();
