@@ -2,9 +2,10 @@ import React from "react";
 
 import { KEYS } from "@excalidraw/common";
 
-import { Excalidraw } from "../../index";
+import { Excalidraw, MainMenu } from "../../index";
 import { Keyboard } from "../../tests/helpers/ui";
 import {
+  act,
   render,
   waitFor,
   getByTestId,
@@ -12,6 +13,10 @@ import {
 } from "../../tests/test-utils";
 
 describe("Test <DropdownMenu/>", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("closes on Escape", async () => {
     const { container } = await render(<Excalidraw />);
 
@@ -56,4 +61,43 @@ describe("Test <DropdownMenu/>", () => {
       }
     },
   );
+
+  it("closes the canvas background picker when a submenu opens", async () => {
+    // the picker's arrow is measured by Radix
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const { container } = await render(
+      <Excalidraw>
+        <MainMenu>
+          <MainMenu.DefaultItems.Preferences />
+          <MainMenu.DefaultItems.ChangeCanvasBackground />
+        </MainMenu>
+      </Excalidraw>,
+    );
+    const query = (selector: string) =>
+      container.ownerDocument.querySelector<HTMLElement>(selector);
+
+    fireEvent.click(getByTestId(container, "main-menu-trigger"));
+    await waitFor(() =>
+      expect(query('[data-openpopup="canvasBackground"]')).not.toBeNull(),
+    );
+    fireEvent.click(query('[data-openpopup="canvasBackground"]')!);
+    await waitFor(() =>
+      expect(window.h.state.openPopup).toBe("canvasBackground"),
+    );
+
+    fireEvent.click(query(".dropdown-menu__submenu-trigger")!);
+    await waitFor(() => expect(query(".dropdown-submenu")).not.toBeNull());
+    expect(window.h.state.openPopup).toBe(null);
+
+    // the picker moves the focus shortly after it closes
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(query(".dropdown-submenu")).not.toBeNull();
+  });
 });

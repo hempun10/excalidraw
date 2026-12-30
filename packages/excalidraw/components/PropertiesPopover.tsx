@@ -87,8 +87,13 @@ export const PropertiesPopover = React.forwardRef<
 
             // return focus to excalidraw container unless
             // user focuses an interactive element, such as a button, or
-            // enters the text editor by clicking on canvas with the text tool
-            if (container && !isInteractive(document.activeElement)) {
+            // enters the text editor by clicking on canvas with the text tool,
+            // or moves to a menu, whose submenus close when they lose focus
+            if (
+              container &&
+              !isInteractive(document.activeElement) &&
+              !document.activeElement?.closest('[role="menu"]')
+            ) {
               container.focus();
             }
 
