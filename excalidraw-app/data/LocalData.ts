@@ -41,12 +41,13 @@ import type { MaybePromise } from "@excalidraw/common/utility-types";
 import { appJotaiStore, atom } from "../app-jotai";
 import { SAVE_TO_LOCAL_STORAGE_TIMEOUT, STORAGE_KEYS } from "../app_constants";
 
+import { activeBoardId, boardStorageKey, hasBoard, touchBoard } from "./boards";
 import { FileManager } from "./FileManager";
 import { FileStatusStore } from "./fileStatusStore";
 import { Locker } from "./Locker";
 import { updateBrowserStateVersion } from "./tabSync";
 
-const filesStore = createStore("files-db", "files-store");
+export const filesStore = createStore("files-db", "files-store");
 
 export const localStorageQuotaExceededAtom = atom(false);
 
@@ -74,6 +75,10 @@ const saveDataStateToLocalStorage = (
   elements: readonly ExcalidrawElement[],
   appState: AppState,
 ) => {
+  // deleted in another tab
+  if (!hasBoard(activeBoardId)) {
+    return;
+  }
   const localStorageQuotaExceeded = appJotaiStore.get(
     localStorageQuotaExceededAtom,
   );
@@ -87,15 +92,21 @@ const saveDataStateToLocalStorage = (
       _appState.openSidebar = null;
     }
 
+    const elementsKey = boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS);
+    const serializedElements = JSON.stringify(getNonDeletedElements(elements));
+    // not on a save that's only about the appState (scroll, selection, ...)
+    const didElementsChange =
+      serializedElements !== (localStorage.getItem(elementsKey) || "[]");
+
+    localStorage.setItem(elementsKey, serializedElements);
     localStorage.setItem(
-      STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS,
-      JSON.stringify(getNonDeletedElements(elements)),
-    );
-    localStorage.setItem(
-      STORAGE_KEYS.LOCAL_STORAGE_APP_STATE,
+      boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_APP_STATE),
       JSON.stringify(_appState),
     );
     updateBrowserStateVersion(STORAGE_KEYS.VERSION_DATA_STATE);
+    if (didElementsChange) {
+      touchBoard(activeBoardId);
+    }
     if (localStorageQuotaExceeded) {
       appJotaiStore.set(localStorageQuotaExceededAtom, false);
     }

@@ -35,6 +35,7 @@ import { t } from "@excalidraw/excalidraw/i18n";
 
 import {
   GithubIcon,
+  gridIcon,
   XBrandIcon,
   DiscordIcon,
   usersIcon,
@@ -94,6 +95,7 @@ import Collab, {
 } from "./collab/Collab";
 import { AppFooter } from "./components/AppFooter";
 import { AppMainMenu } from "./components/AppMainMenu";
+import { BoardsDialog } from "./components/BoardsDialog";
 import { AppWelcomeScreen } from "./components/AppWelcomeScreen";
 import { TopErrorBoundary } from "./components/TopErrorBoundary";
 
@@ -118,6 +120,14 @@ import {
   LocalData,
   localStorageQuotaExceededAtom,
 } from "./data/LocalData";
+import {
+  activeBoardId,
+  getBoardIdFromUrl,
+  getBoardUrl,
+  getFileIdsOfAllBoards,
+  hasBoard,
+  initActiveBoard,
+} from "./data/boards";
 import { isBrowserStorageStateNewer } from "./data/tabSync";
 import { ShareDialog, shareDialogStateAtom } from "./share/ShareDialog";
 import CollabError, { collabErrorIndicatorAtom } from "./collab/CollabError";
@@ -436,6 +446,32 @@ const ExcalidrawWrapper = () => {
     migrationAdapter: LibraryLocalStorageMigrationAdapter,
   });
 
+  const [isBoardsDialogOpen, setIsBoardsDialogOpen] = useState(false);
+  const openBoardsDialog = useCallback(() => setIsBoardsDialogOpen(true), []);
+
+  useEffect(() => {
+    initActiveBoard();
+  }, []);
+
+  const openBoard = async (id: string) => {
+    LocalData.flushSave();
+    // let images that were just added get stored (up to 2s, then the browser
+    // asks whether to leave)
+    for (
+      let i = 0;
+      i < 20 &&
+      excalidrawAPI &&
+      LocalData.fileStorage.shouldPreventUnload(
+        excalidrawAPI.getSceneElements(),
+      );
+      i++
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    window.history.pushState(null, "", getBoardUrl(id));
+    window.location.reload();
+  };
+
   const [, forceRefresh] = useState(false);
 
   useEffect(() => {
@@ -535,7 +571,11 @@ const ExcalidrawWrapper = () => {
           // on fresh load, clear unused files from IDB (from previous
           // session)
           LocalData.fileStorage.clearObsoleteFiles({
-            currentFileIds: fileIds,
+            // or the images of the other boards would be deleted
+            currentFileIds: [
+              ...fileIds,
+              ...getFileIdsOfAllBoards(),
+            ] as FileId[],
           });
         }
       }
@@ -555,6 +595,14 @@ const ExcalidrawWrapper = () => {
 
     const onHashChange = async (event: HashChangeEvent) => {
       event.preventDefault();
+      const boardId = getBoardIdFromUrl();
+      if (boardId) {
+        if (boardId !== activeBoardId) {
+          LocalData.flushSave();
+          window.location.reload();
+        }
+        return;
+      }
       const libraryUrlTokens = parseLibraryTokensFromUrl();
       if (!libraryUrlTokens) {
         if (
@@ -582,6 +630,11 @@ const ExcalidrawWrapper = () => {
 
     const syncData = debounce(() => {
       if (isTestEnv()) {
+        return;
+      }
+      // deleted in another tab
+      if (!hasBoard(activeBoardId)) {
+        window.location.reload();
         return;
       }
       if (
@@ -949,6 +1002,7 @@ const ExcalidrawWrapper = () => {
         )}
         <AppMainMenu
           onCollabDialogOpen={onCollabDialogOpen}
+          onBoardsOpen={openBoardsDialog}
           isCollaborating={isCollaborating}
           isCollabEnabled={isCollabAvailable}
           theme={appTheme}
@@ -1004,6 +1058,14 @@ const ExcalidrawWrapper = () => {
           }}
         />
 
+        {isBoardsDialogOpen && (
+          <BoardsDialog
+            onOpenBoard={openBoard}
+            onClose={() => setIsBoardsDialogOpen(false)}
+            onError={setErrorMessage}
+          />
+        )}
+
         {errorMessage && (
           <ErrorDialog onClose={() => setErrorMessage("")}>
             {errorMessage}
@@ -1012,6 +1074,14 @@ const ExcalidrawWrapper = () => {
 
         <CommandPalette
           customCommandPaletteItems={[
+            {
+              label: "Boards",
+              category: DEFAULT_CATEGORIES.app,
+              predicate: true,
+              icon: gridIcon,
+              keywords: ["new", "switch", "open", "rename", "backup"],
+              perform: openBoardsDialog,
+            },
             {
               label: t("labels.liveCollaboration"),
               category: DEFAULT_CATEGORIES.app,
