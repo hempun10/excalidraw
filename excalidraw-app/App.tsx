@@ -9,7 +9,6 @@ import {
 } from "@excalidraw/excalidraw";
 import { trackEvent } from "@excalidraw/excalidraw/analytics";
 import { getDefaultAppState } from "@excalidraw/excalidraw/appState";
-import { CommandPalette } from "@excalidraw/excalidraw/components/CommandPalette/CommandPalette";
 import { DEFAULT_CATEGORIES } from "@excalidraw/excalidraw/components/CommandPalette/categories";
 import { ErrorDialog } from "@excalidraw/excalidraw/components/ErrorDialog";
 import { OverwriteConfirmDialog } from "@excalidraw/excalidraw/components/OverwriteConfirm/OverwriteConfirm";
@@ -35,7 +34,6 @@ import { t } from "@excalidraw/excalidraw/i18n";
 
 import {
   GithubIcon,
-  gridIcon,
   XBrandIcon,
   DiscordIcon,
   usersIcon,
@@ -93,6 +91,7 @@ import Collab, {
   isOfflineAtom,
   userToFollowAtom,
 } from "./collab/Collab";
+import { AppCommandPalette } from "./components/AppCommandPalette";
 import { AppFooter } from "./components/AppFooter";
 import { AppMainMenu } from "./components/AppMainMenu";
 import { BoardsDialog } from "./components/BoardsDialog";
@@ -1094,16 +1093,10 @@ const ExcalidrawWrapper = () => {
           </ErrorDialog>
         )}
 
-        <CommandPalette
-          customCommandPaletteItems={[
-            {
-              label: "Boards",
-              category: DEFAULT_CATEGORIES.app,
-              predicate: true,
-              icon: gridIcon,
-              keywords: ["new", "switch", "open", "rename", "backup"],
-              perform: openBoardsDialog,
-            },
+        <AppCommandPalette
+          onOpenBoard={openBoard}
+          onBoardsOpen={openBoardsDialog}
+          items={[
             {
               label: t("labels.liveCollaboration"),
               category: DEFAULT_CATEGORIES.app,
