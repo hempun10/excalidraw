@@ -41,7 +41,14 @@ import type { MaybePromise } from "@excalidraw/common/utility-types";
 import { appJotaiStore, atom } from "../app-jotai";
 import { SAVE_TO_LOCAL_STORAGE_TIMEOUT, STORAGE_KEYS } from "../app_constants";
 
-import { activeBoardId, boardStorageKey, hasBoard, touchBoard } from "./boards";
+import {
+  activeBoardId,
+  boardStorageKey,
+  hasBoard,
+  readBoardScene,
+  serializeSharedAppState,
+  touchBoard,
+} from "./boards";
 import { FileManager } from "./FileManager";
 import { FileStatusStore } from "./fileStatusStore";
 import { Locker } from "./Locker";
@@ -94,9 +101,12 @@ const saveDataStateToLocalStorage = (
 
     const elementsKey = boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS);
     const serializedElements = JSON.stringify(getNonDeletedElements(elements));
-    // not on a save that's only about the appState (scroll, selection, ...)
-    const didElementsChange =
-      serializedElements !== (localStorage.getItem(elementsKey) || "[]");
+    // not if it's only about the scroll, the selection, ...
+    const stored = readBoardScene(activeBoardId);
+    const didDrawingChange =
+      serializedElements !== stored.elements ||
+      serializeSharedAppState(_appState) !==
+        serializeSharedAppState(JSON.parse(stored.appState));
 
     localStorage.setItem(elementsKey, serializedElements);
     localStorage.setItem(
@@ -104,7 +114,7 @@ const saveDataStateToLocalStorage = (
       JSON.stringify(_appState),
     );
     updateBrowserStateVersion(STORAGE_KEYS.VERSION_DATA_STATE);
-    if (didElementsChange) {
+    if (didDrawingChange) {
       touchBoard(activeBoardId);
     }
     if (localStorageQuotaExceeded) {

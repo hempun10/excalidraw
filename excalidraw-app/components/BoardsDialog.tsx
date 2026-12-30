@@ -11,23 +11,120 @@ import {
 import { fileOpen, fileSave } from "@excalidraw/excalidraw/data/filesystem";
 import { KEYS } from "@excalidraw/common";
 import clsx from "clsx";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { useAtomValue } from "../app-jotai";
 import {
   activeBoardId,
   createBoard,
   createBoardFromScene,
-  deleteBoard,
   getBoards,
   readBoardScene,
   renameBoard,
+  sortByLatest,
 } from "../data/boards";
 import { createBackup, restoreBackup } from "../data/boardsBackup";
 import { LocalData } from "../data/LocalData";
+import {
+  deleteSyncedBoard,
+  isSyncOn,
+  scheduleSync,
+  signIn,
+  signOut,
+  syncBoards,
+  syncStatusAtom,
+} from "../data/sync";
 
 import "./BoardsDialog.scss";
 
 import type { Board } from "../data/boards";
+
+const SyncSection = ({ onError }: { onError: (message: string) => void }) => {
+  const status = useAtomValue(syncStatusAtom);
+  const [password, setPassword] = useState("");
+
+  if (
+    status.state === "off" ||
+    (status.state === "error" && status.isSignedOut)
+  ) {
+    const submit = async () => {
+      try {
+        await signIn(password);
+        setPassword("");
+      } catch (error: any) {
+        onError(
+          error instanceof TypeError
+            ? "Can't reach the server. Check your connection."
+            : error.message,
+        );
+      }
+    };
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        <p className="BoardsDialog__note">
+          {status.state === "off"
+            ? "Boards are saved only in this browser. Sign in to sync them across your devices."
+            : status.message}
+        </p>
+        <div className="BoardsDialog__row">
+          <div className="ExcTextField ExcTextField--fullWidth">
+            <div className="ExcTextField__input">
+              <input
+                type="password"
+                name="password"
+                autoComplete="current-password"
+                aria-label="Password"
+                placeholder="Password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === KEYS.ENTER) {
+                    event.preventDefault();
+                    submit();
+                  }
+                }}
+              />
+            </div>
+          </div>
+          <FilledButton label="Sign in" variant="outlined" onClick={submit} />
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <div className="BoardsDialog__row">
+      <p className="BoardsDialog__note BoardsDialog__status" role="status">
+        {status.state === "syncing" && "Syncing…"}
+        {status.state === "synced" &&
+          `Synced at ${new Date(status.at).toLocaleTimeString([], {
+            timeStyle: "short",
+          })}`}
+        {status.state === "error" && status.message}
+      </p>
+      <FilledButton
+        label="Sync now"
+        variant="outlined"
+        disabled={status.state === "syncing"}
+        onClick={() => {
+          LocalData.flushSave();
+          syncBoards();
+        }}
+      />
+      <FilledButton
+        label="Sign out"
+        variant="outlined"
+        color="muted"
+        onClick={() => signOut().catch((error) => onError(error.message))}
+      />
+    </div>
+  );
+};
 
 export const BoardsDialog = ({
   onOpenBoard,
@@ -45,6 +142,11 @@ export const BoardsDialog = ({
     id: string;
     name: string;
   } | null>(null);
+
+  const syncStatus = useAtomValue(syncStatusAtom);
+  useEffect(() => {
+    setBoards(getBoards());
+  }, [syncStatus]);
 
   /** runs a change to the boards, and shows the result */
   const run = async (change: () => unknown) => {
@@ -64,16 +166,16 @@ export const BoardsDialog = ({
     }
     setEditing(null);
     setBoards(getBoards());
+    scheduleSync();
   };
 
   const create = () => run(() => onOpenBoard(createBoard(newName).id));
 
   const remove = (id: string) =>
     run(() => {
-      deleteBoard(id);
+      deleteSyncedBoard(id);
       if (id === activeBoardId) {
-        const [latest] = getBoards().sort((a, b) => b.updatedAt - a.updatedAt);
-        onOpenBoard(latest.id);
+        onOpenBoard(sortByLatest(getBoards())[0].id);
       }
     });
 
@@ -113,7 +215,8 @@ export const BoardsDialog = ({
       return (
         <>
           <span className="BoardsDialog__confirm">
-            Delete “{board.name}”? This can't be undone.
+            Delete “{board.name}”{isSyncOn() && " on all your devices"}? This
+            can't be undone.
           </span>
           <FilledButton
             label="Cancel"
@@ -212,22 +315,18 @@ export const BoardsDialog = ({
           <FilledButton label="Create" onClick={create} />
         </div>
         <ul className="BoardsDialog__list">
-          {[...boards]
-            .sort((a, b) => b.updatedAt - a.updatedAt)
-            .map((board) => (
-              <li
-                key={board.id}
-                className={clsx("BoardsDialog__row", {
-                  "BoardsDialog__row--active": board.id === activeBoardId,
-                })}
-              >
-                {renderBoard(board)}
-              </li>
-            ))}
+          {sortByLatest(boards).map((board) => (
+            <li
+              key={board.id}
+              className={clsx("BoardsDialog__row", {
+                "BoardsDialog__row--active": board.id === activeBoardId,
+              })}
+            >
+              {renderBoard(board)}
+            </li>
+          ))}
         </ul>
-        <p className="BoardsDialog__note">
-          Boards are saved only in this browser. Download a backup regularly.
-        </p>
+        <SyncSection onError={onError} />
         <div className="BoardsDialog__row">
           <FilledButton
             label="Download all boards"

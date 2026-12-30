@@ -128,6 +128,7 @@ import {
   hasBoard,
   initActiveBoard,
 } from "./data/boards";
+import { scheduleSync, setSyncHandlers, syncBoards } from "./data/sync";
 import { isBrowserStorageStateNewer } from "./data/tabSync";
 import { ShareDialog, shareDialogStateAtom } from "./share/ShareDialog";
 import CollabError, { collabErrorIndicatorAtom } from "./collab/CollabError";
@@ -591,6 +592,7 @@ const ExcalidrawWrapper = () => {
     initializeScene({ collabAPI, excalidrawAPI }).then(async (data) => {
       loadImages(data, /* isInitialLoad */ true);
       initialStatePromiseRef.current.promise.resolve(data.scene);
+      syncBoards();
     });
 
     const onHashChange = async (event: HashChangeEvent) => {
@@ -699,6 +701,19 @@ const ExcalidrawWrapper = () => {
       }
     }, SYNC_BROWSER_TABS_TIMEOUT);
 
+    setSyncHandlers({
+      onActiveBoardChange: () => {
+        // at once, before a save could overwrite the change
+        syncData();
+        syncData.flush();
+      },
+      onConflict: (copyName) =>
+        excalidrawAPI.setToast({
+          message: `Also edited on another device. Your version is in “${copyName}”.`,
+          duration: 10000,
+        }),
+    });
+
     const onUnload = () => {
       LocalData.flushSave();
     };
@@ -706,21 +721,27 @@ const ExcalidrawWrapper = () => {
     const visibilityChange = (event: FocusEvent | Event) => {
       if (event.type === EVENT.BLUR || document.hidden) {
         LocalData.flushSave();
+        scheduleSync.flush();
       }
       if (
         event.type === EVENT.VISIBILITY_CHANGE ||
         event.type === EVENT.FOCUS
       ) {
         syncData();
+        if (!document.hidden) {
+          syncBoards();
+        }
       }
     };
 
+    window.addEventListener("online", syncBoards);
     window.addEventListener(EVENT.HASHCHANGE, onHashChange, false);
     window.addEventListener(EVENT.UNLOAD, onUnload, false);
     window.addEventListener(EVENT.BLUR, visibilityChange, false);
     document.addEventListener(EVENT.VISIBILITY_CHANGE, visibilityChange, false);
     window.addEventListener(EVENT.FOCUS, visibilityChange, false);
     return () => {
+      window.removeEventListener("online", syncBoards);
       window.removeEventListener(EVENT.HASHCHANGE, onHashChange, false);
       window.removeEventListener(EVENT.UNLOAD, onUnload, false);
       window.removeEventListener(EVENT.BLUR, visibilityChange, false);
@@ -771,6 +792,7 @@ const ExcalidrawWrapper = () => {
     // not to evaludate the nested expression every time
     if (!LocalData.isSavePaused()) {
       LocalData.save(elements, appState, files, () => {
+        scheduleSync();
         if (excalidrawAPI) {
           let didChange = false;
 

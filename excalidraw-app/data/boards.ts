@@ -10,7 +10,10 @@
  * Move scenes to IndexedDB or a server if that gets tight.
  */
 
-import { randomId } from "@excalidraw/common";
+import { cleanAppStateForExport } from "@excalidraw/excalidraw/appState";
+import { nanoid } from "nanoid";
+
+import type { AppState } from "@excalidraw/excalidraw/types";
 
 import { STORAGE_KEYS } from "../app_constants";
 
@@ -20,8 +23,9 @@ const BOARDS_KEY = "excalidraw-boards";
 const LAST_BOARD_KEY = "excalidraw-last-board";
 
 /** uses the original, unsuffixed storage keys, so that a drawing made before
- * there were boards becomes the first board */
-const DEFAULT_BOARD_ID = "default";
+ * there were boards becomes the first board. Never synced, as every browser
+ * has one (see `settleDefaultBoard`). */
+export const DEFAULT_BOARD_ID = "default";
 
 const SCENE_KEYS = [
   STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS,
@@ -46,8 +50,13 @@ const setBoards = (boards: Board[]) => {
   localStorage.setItem(BOARDS_KEY, JSON.stringify(boards));
 };
 
-export const hasBoard = (id: string) =>
-  getBoards().some((board) => board.id === id);
+export const getBoard = (id: string) =>
+  getBoards().find((board) => board.id === id);
+
+export const hasBoard = (id: string) => !!getBoard(id);
+
+export const sortByLatest = (boards: readonly Board[]) =>
+  [...boards].sort((a, b) => b.updatedAt - a.updatedAt);
 
 export const getBoardIdFromUrl = () =>
   window.location.hash.match(/^#board=([\w-]+)$/)?.[1] ?? null;
@@ -65,7 +74,7 @@ const resolveActiveBoardId = () => {
   return (
     [getBoardIdFromUrl(), lastBoardId].find((id) =>
       boards.some((board) => board.id === id),
-    ) ?? boards[0].id
+    ) ?? sortByLatest(boards)[0].id
   );
 };
 
@@ -81,11 +90,16 @@ const updateTitle = () => {
   }
 };
 
+/** opens the board on the next page load without a board in the URL */
+export const setLastBoard = (id: string) => {
+  localStorage.setItem(LAST_BOARD_KEY, id);
+};
+
 /** remembers the active board, and shows it in the URL and the tab title */
 export const initActiveBoard = () => {
   try {
     setBoards(getBoards());
-    localStorage.setItem(LAST_BOARD_KEY, activeBoardId);
+    setLastBoard(activeBoardId);
   } catch (error: any) {
     console.error(error);
   }
@@ -102,12 +116,22 @@ export const initActiveBoard = () => {
 
 export const createBoard = (name: string): Board => {
   const board = {
-    id: randomId(),
+    id: nanoid(),
     name: name.trim() || "Untitled board",
     updatedAt: Date.now(),
   };
   setBoards([...getBoards(), board]);
   return board;
+};
+
+/** adds the board, or replaces the one with its id */
+export const putBoard = (board: Board) => {
+  setBoards(
+    hasBoard(board.id)
+      ? getBoards().map((other) => (other.id === board.id ? board : other))
+      : [...getBoards(), board],
+  );
+  updateTitle();
 };
 
 const updateBoard = (id: string, update: Partial<Omit<Board, "id">>) => {
@@ -123,7 +147,7 @@ export const touchBoard = (id: string) =>
 
 export const renameBoard = (id: string, name: string) => {
   if (name.trim()) {
-    updateBoard(id, { name: name.trim() });
+    updateBoard(id, { name: name.trim(), updatedAt: Date.now() });
     updateTitle();
   }
 };
@@ -154,6 +178,29 @@ export const readBoardScene = (id: string): StoredScene => ({
     ) || "{}",
 });
 
+/** The tabs that have the board open load it when they get focus. */
+export const writeBoardScene = (id: string, scene: StoredScene) => {
+  localStorage.setItem(
+    boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS, id),
+    scene.elements,
+  );
+  localStorage.setItem(
+    boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_APP_STATE, id),
+    scene.appState,
+  );
+  localStorage.setItem(
+    boardStorageKey(STORAGE_KEYS.VERSION_DATA_STATE, id),
+    JSON.stringify(Date.now()),
+  );
+};
+
+/** The part of the appState that belongs to the drawing (background, grid),
+ * unlike scroll or selection. As JSON, which can be compared. */
+export const serializeSharedAppState = (appState: Partial<AppState>) =>
+  JSON.stringify(
+    Object.fromEntries(Object.entries(cleanAppStateForExport(appState)).sort()),
+  );
+
 /** throws, and leaves no board behind, if the storage is full */
 export const createBoardFromScene = (
   name: string,
@@ -161,14 +208,7 @@ export const createBoardFromScene = (
 ): Board => {
   const board = createBoard(name);
   try {
-    localStorage.setItem(
-      boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS, board.id),
-      scene.elements,
-    );
-    localStorage.setItem(
-      boardStorageKey(STORAGE_KEYS.LOCAL_STORAGE_APP_STATE, board.id),
-      scene.appState,
-    );
+    writeBoardScene(board.id, scene);
   } catch (error: any) {
     deleteBoard(board.id);
     throw error;
@@ -176,11 +216,13 @@ export const createBoardFromScene = (
   return board;
 };
 
-/** Images used on any board. Reads the raw JSON, so that a scene that doesn't
+/** Images used in a scene. Reads the raw JSON, so that a scene that doesn't
  * parse still keeps its images. */
+export const getFileIds = (sceneJSON: string): string[] => [
+  ...new Set(
+    [...sceneJSON.matchAll(/"fileId":"([^"]+)"/g)].map((match) => match[1]),
+  ),
+];
+
 export const getFileIdsOfAllBoards = (): string[] =>
-  getBoards().flatMap((board) =>
-    [...readBoardScene(board.id).elements.matchAll(/"fileId":"([^"]+)"/g)].map(
-      (match) => match[1],
-    ),
-  );
+  getBoards().flatMap((board) => getFileIds(readBoardScene(board.id).elements));

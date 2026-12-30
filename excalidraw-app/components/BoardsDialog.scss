@@ -63,6 +63,14 @@
     opacity: 0.7;
   }
 
+  &__note + &__row {
+    margin-top: 0.5rem;
+  }
+
+  &__status {
+    flex: 1;
+  }
+
   &__confirm {
     flex: 1;
     min-width: 0;
